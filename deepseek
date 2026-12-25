@@ -1,0 +1,1675 @@
+--[[
+  Pixel Zombie Arena🧟 — Mobile Hub (单文件 / 无外链 / 无 Key)
+  Place ID: 133429828096108 · OMG - One More Games
+
+  GitHub 直载格式：
+  loadstring(game:HttpGet("https://raw.githubusercontent.com/你的用户名/仓库名/refs/heads/main/PixelZombieArena_Hub.lua"))()
+
+  功能依据（公开资料，非臆造）：
+  · 官方页与像素僵尸竞技场攻略站：WASD 移动 / 鼠标瞄准 / 左键开火；
+    局内钻石按 V 买枪（Shotgun 150、AK-47 500、Auto Turret 135）；
+    每 10 波 Boss、第 20 波解锁 Hard 与血月；3 张地图（Rooftops / Cargo Ship / Subway）；
+    4 个武器槽（Pistol / Shotgun-SMG / Rifle / Heavy）；Survivor Camp 有 Guns / Upgrades / Classes
+    与每日奖励、任务、通行证、箱子、宠物；塔楼与突袭模式。
+  · 公开脚本功能清单（Frust Hub / AixxHub / Apel Hub / Ouroboros Hub）：
+    Auto Aim（Nearest/Cluster/Boss）、Auto Fire、Auto Ultimate、Auto Skip Wave、Auto Revive、
+    Auto Bunker、Auto Gear 1-3、Auto Boost、No Camera Shake/Recoil、Instant Minigun Spin、
+    墙角感知 Auto Kite、Kite Distance、Auto Collect、Auto Dash、Walkspeed 乘数、
+    Auto Buy New Gun / Health Upgrade、Auto Pick Cards、Run/Wave Limit、Anti-AFK、
+    领取全部奖励、买/升全部武器装备、开箱、合并/释放宠物、快速开始/塔楼/突袭。
+
+  说明：游戏内部 RemoteEvent 名称未公开，故战斗以「真实按键 + GUI 文字」驱动；
+  标 [实验] 的远程广播不保证被服务端接受。
+
+  快捷键：H 显隐面板 · P 全停清理 · E ESP · Q 瞄准 · F 开火 · G 收集 · K 风筝 · T 飞 · N 穿墙
+]]
+
+local getgenv = getgenv or function() return _G end
+local G = getgenv()
+if G.PZA_HUB and G.PZA_HUB.Stop then pcall(G.PZA_HUB.Stop) end
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local task = rawget(_G, "task") or { wait = function(d) local e = os.clock() + (d or 0) while os.clock() < e do end end }
+local getconnections = rawget(_G, "getconnections") or rawget(getfenv(), "getconnections")
+local firetouchinterest = rawget(_G, "firetouchinterest") or rawget(getfenv(), "firetouchinterest")
+local mouse1press = rawget(_G, "mouse1press") or rawget(getfenv(), "mouse1press")
+local mouse1release = rawget(_G, "mouse1release") or rawget(getfenv(), "mouse1release")
+local hasDrawing = type(Drawing) == "table" or (typeof and typeof(Drawing) == "table")
+
+local function safe(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, res = pcall(fn, ...)
+    if ok then return res end
+    return nil
+end
+local function lower(s) return tostring(s or ""):lower() end
+local function containsAny(s, list)
+    local t = lower(s)
+    for i = 1, #list do if t:find(lower(list[i]), 1, true) then return true end end
+    return false
+end
+local function clamp(v, a, b) return math.max(a, math.min(b, v)) end
+
+-- ===================== 配置 =====================
+local C = {
+    Master = true,
+    -- Combat
+    ESP = true, ESPZombies = true, ESPCrate = true, ESPBoss = true,
+    ESPTracers = true, ESPHealth = true, ESPName = true, ESPDistance = true,
+    Aimbot = false, AimMode = "Nearest", AimSmooth = 0.35, AimHead = false,
+    AimFOVCheck = false, AimFOV = 140, AimWallCheck = true, PredictLead = false,
+    AimOffsetY = 1.3, MaxDistance = 240,
+    AutoFire = false, FireDelay = 0.10, TriggerBot = false,
+    AutoUltimate = false, AutoGear = false, GearDelay = 6,
+    AutoBoost = false, BoostMode = "Always", AutoSkipWave = false,
+    AutoRevive = false, AutoBunker = false, BunkerHP = 40,
+    NoShake = true, InstantSpin = true,
+    -- Farm
+    AutoKite = false, KiteDistance = 26, WallAware = true,
+    AutoCollect = false, CollectRange = 65,
+    AutoDash = false, DashRange = 16, DashCooldown = 3.5,
+    AutoJump = false, AutoHeal = false, AutoReload = false,
+    WalkSpeedPct = 100,
+    AutoBuyGun = false,         -- 按 V 买枪（游戏真实键位）
+    AutoTurret = false,         -- 按 R 放炮塔（游戏真实键位）
+    AutoBuyHealth = false,
+    AutoPickCards = false, CardPriority = "Balanced",
+    RunLimit = 0, WaveLimit = 0, AntiAFK = true,
+    -- Lobby
+    ClaimRewards = false, BuyAll = false, UpgradeAll = false,
+    CrateMode = "关", MergePets = false, ReleasePets = false,
+    QuickStart = false, BetweenRun = false,
+    -- Fun
+    ShowRadar = false, RadarRange = 140, ShowCrosshair = false,
+    SpinBot = false, SpinSpeed = 6, FakePing = false, FakePingValue = 999,
+    LootMagnet = false, MagnetRange = 45, OrbitTarget = false, OrbitRadius = 18,
+    JumpSpam = false, Moonwalk = false, RainbowName = false,
+    -- [实验]
+    Brutal = false, GodMode = false, InfiniteAmmo = false, OneShot = false,
+    KillAura = false, KillAuraRange = 12, KillAuraDelay = 0.25,
+    SpeedBoost = false, SpeedBoostValue = 30, JumpBoost = false, JumpPower = 80,
+    FreezeZombies = false, SlowZombies = false, SlowFactor = 0.25,
+    DefuseBoss = false, RemoteSpoof = false, RemoteReward = false,
+    Fly = false, FlySpeed = 55, Noclip = false,
+
+    -- 识别词（小写包含匹配）
+    ZombieKeys = { "zombie","mob","enemy","undead","walker","brute","giant","leaper",
+        "wrecker","kraken","overseer","boss","skeleton","mutant","spitter","crawler",
+        "runner","僵","尸","怪","巨","首领","女巫","尼克斯","荆棘","角鹿","龙" },
+    BossKeys = { "boss","brute","giant","leaper","wrecker","overseer","kraken",
+        "nyx","witch","dragon","stag","bloodmoon","首领","巨","女巫","尼克斯","荆棘","角鹿","龙","血月" },
+    PickupKeys = { "diamond","coin","money","cash","loot","pickup","drop","gingerbread",
+        "crate","gift","present","health","med","heal","boost","power","card",
+        "钻石","金币","金钱","掉落","礼物","姜饼","宝箱","箱子","血包","治疗","补给","能量" },
+    HealKeys = { "health","med","heal","bandage","血","治疗","医疗" },
+    IgnoreKeys = { "player","character","camera","effect","particle","trail","sound",
+        "attachment","ui","tool","backpack","accessory","hat","hair","face","shirt","pants" },
+    ClaimKeys = { "claim","collect reward","daily","weekly","quest","gift","pass",
+        "achievement","event","holiday","season","reward","领取","每日","每周","任务",
+        "礼物","通行证","成就","假期","活动","赛季","奖励","签到","免费" },
+    BuyKeys = { "buy","purchase","unlock","get gun","shop","购买","解锁","商店","购入" },
+    UpgradeKeys = { "upgrade","level up","max","enhance","升级","强化","满级" },
+    SkipKeys = { "skip","next wave","跳过","下一波" },
+    ReviveKeys = { "revive","respawn","复活","重生" },
+    BunkerKeys = { "bunker","shelter","掩体","地堡","躲避" },
+    UltKeys = { "ultimate","ult","special","大招","终极" },
+    GearKeys = { "gear","slot","equip","装备","槽","使用" },
+    BoostKeys = { "boost","speed","power","加速","动力","增益" },
+    StartKeys = { "quick start","start match","start raid","play","start","tower","raid",
+        "快速开始","开始","匹配","塔楼","突袭" },
+    CardKeys = { "card","upgrade","choose","select","卡牌","卡片","选择","升级" },
+    LeaveKeys = { "leave","exit","menu","lobby","离开","退出","返回大厅","大厅" },
+    DashKeys = { "dash","dodge","冲刺","闪避","翻滚" },
+}
+
+-- ===================== 状态 =====================
+local conns, draws, targets, pickups, guiBtns, remotes = {}, {}, {}, {}, {}, {}
+local T = { scan = 0, gui = 0, fire = 0, gear = 0, boost = 0, dash = 0, ult = 0,
+    buy = 0, lobby = 0, afk = 0, leave = 0, jump = 0, heal = 0, reload = 0,
+    aura = 0, spoof = 0, orbit = 0, hud = 0 }
+local mouseDown, running, orbitAngle = false, true, 0
+local runCount, lastPlace, safePos = 0, game.PlaceId, nil
+local flyDir = {}
+
+local function getChar() return LocalPlayer.Character end
+local function getRoot(c) if not c then return nil end return c:FindFirstChild("HumanoidRootPart") end
+local function getHum(c) if not c then return nil end return c:FindFirstChildOfClass("Humanoid") end
+local function pRoot() return getRoot(getChar()) end
+local function pHum() return getHum(getChar()) end
+local function cam() return Workspace.CurrentCamera end
+local function dist(a, b) if not a or not b then return math.huge end return (a - b).Magnitude end
+local function alive(h) return h and h.Health > 0 end
+local function isPlayerModel(m)
+    if not m then return false end
+    if m == getChar() then return true end
+    return Players:GetPlayerFromCharacter(m) ~= nil
+end
+local function validT(t) return t and t.root and t.root.Parent and (not t.hum or alive(t.hum)) end
+
+local function sendKey(keyCode)
+    local vim = safe(function() return game:GetService("VirtualInputManager") end)
+    if not vim then return end
+    pcall(function() vim:SendKeyEvent(true, keyCode, false, game) end)
+    pcall(function() vim:SendKeyEvent(false, keyCode, false, game) end)
+end
+
+-- ===================== 扫描 =====================
+local function scanWorld()
+    targets, pickups = {}, {}
+    local ok, desc = pcall(function() return Workspace:GetDescendants() end)
+    if not ok or not desc then return end
+    local char = getChar()
+    for i = 1, #desc do
+        local inst = desc[i]
+        local cls = inst.ClassName
+        if cls ~= "Model" and cls ~= "BasePart" and cls ~= "Part" and cls ~= "Tool" then
+            -- skip
+        else
+            local name = inst.Name
+            if not containsAny(name, C.IgnoreKeys) then
+                local root
+                if cls == "BasePart" or cls == "Part" then root = inst
+                elseif cls == "Model" then
+                    root = inst:FindFirstChild("HumanoidRootPart")
+                        or inst:FindFirstChild("PrimaryPart")
+                        or inst:FindFirstChildWhichIsA("BasePart", true)
+                elseif cls == "Tool" then
+                    root = inst:FindFirstChildWhichIsA("BasePart", true)
+                end
+                if root and root.Parent then
+                    local hum = cls == "Model" and inst:FindFirstChildOfClass("Humanoid") or nil
+                    local nameHit = containsAny(name, C.ZombieKeys)
+                    local npcHit = hum and alive(hum) and not isPlayerModel(inst)
+                        and root.Name == "HumanoidRootPart" and inst:FindFirstAncestorOfClass("Model") ~= char
+                    if nameHit or npcHit then
+                        local boss = containsAny(name, C.BossKeys) or (hum and hum.MaxHealth >= 350)
+                        targets[#targets + 1] = { model = inst, root = root, hum = hum,
+                            kind = boss and "boss" or "zombie",
+                            hp = hum and hum.Health or 0, maxHp = hum and hum.MaxHealth or 0 }
+                    elseif containsAny(name, C.PickupKeys) then
+                        pickups[#pickups + 1] = { model = inst, root = root }
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function isHubUI(inst)
+    local cur = inst
+    for _ = 1, 12 do
+        if not cur then return false end
+        local n = cur.Name
+        if n == "PZA_MobileHub" or n == "PZA_Overlay" or n == "PZA_Pill" then return true end
+        cur = cur.Parent
+    end
+    return false
+end
+
+local function scanGui()
+    guiBtns = {}
+    local ok, desc = pcall(function() return PlayerGui:GetDescendants() end)
+    if not ok or not desc then return end
+    for i = 1, #desc do
+        local inst = desc[i]
+        if inst:IsA("GuiButton") and not isHubUI(inst) then
+            local txt = inst:IsA("TextButton") and (inst.Text or "") or ""
+            local p = inst.Parent
+            for _ = 1, 3 do
+                if p and p:IsA("GuiObject") then
+                    if p:IsA("TextLabel") then txt = txt .. " " .. (p.Text or "") end
+                    for _, ch in ipairs(p:GetChildren()) do
+                        if ch:IsA("TextLabel") then txt = txt .. " " .. (ch.Text or "") end
+                    end
+                    p = p.Parent
+                else break end
+            end
+            txt = lower(txt ~= "" and txt or inst.Name)
+            if txt ~= "" then guiBtns[#guiBtns + 1] = { btn = inst, text = txt } end
+        end
+    end
+end
+
+local function clickBtn(btn)
+    if not btn or not btn.Visible then return false end
+    local ok, ev = pcall(function() return btn.EffectiveVisibleState end)
+    if ok and ev == false then return false end
+    local fired = false
+    if getconnections then
+        local ok2, cs = pcall(function() return getconnections(btn.MouseButton1Click) end)
+        if ok2 and cs then
+            for i = 1, #cs do
+                if cs[i] and cs[i].Enabled and pcall(function() cs[i]:Fire() end) then fired = true end
+            end
+        end
+        if not fired then
+            local ok3, cs2 = pcall(function() return getconnections(btn.Activated) end)
+            if ok3 and cs2 then
+                for i = 1, #cs2 do
+                    if pcall(function() cs2[i]:Fire() end) then fired = true end
+                end
+            end
+        end
+    end
+    if not fired then pcall(function() btn:Activate() end) end
+    return fired
+end
+
+local function clickKeys(keys, maxClicks, gap)
+    local now = os.clock()
+    if now - T.lobby < (gap or 0.35) then return 0 end
+    local n = 0
+    for i = 1, #guiBtns do
+        if containsAny(guiBtns[i].text, keys) then
+            if clickBtn(guiBtns[i].btn) then
+                n = n + 1
+                T.lobby = now
+                if n >= (maxClicks or 6) then break end
+            end
+        end
+    end
+    return n
+end
+
+local function statText(keys)
+    local ok, desc = pcall(function() return PlayerGui:GetDescendants() end)
+    if not ok then return "" end
+    for i = 1, #desc do
+        local d = desc[i]
+        if d:IsA("TextLabel") and d.Visible and containsAny(d.Text, keys) then return d.Text or "" end
+    end
+    return ""
+end
+
+local function waveNum()
+    local n = tonumber(statText({ "wave", "波" }):match("(%d+)"))
+    return n or 0
+end
+local function ammoNum()
+    local n = tonumber(statText({ "ammo", "弹", "mag" }):match("(%d+)"))
+    return n
+end
+
+local function collectRemotes()
+    remotes = {}
+    local ok, list = pcall(function()
+        return { game:GetService("ReplicatedStorage"), game:GetService("StarterGui") }
+    end)
+    if not ok then return end
+    for i = 1, #list do
+        local ok2, desc = pcall(function() return list[i]:GetDescendants() end)
+        if ok2 and desc then
+            for j = 1, #desc do
+                local inst = desc[j]
+                if inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction") then
+                    remotes[#remotes + 1] = inst
+                end
+            end
+        end
+    end
+end
+
+local function broadcast(keys, payload, limit)
+    if not C.Brutal then return 0 end
+    local n = 0
+    for i = 1, #remotes do
+        local r = remotes[i]
+        if r and r.Parent and containsAny(r.Name, keys) then
+            if pcall(function()
+                if r:IsA("RemoteFunction") then r:InvokeServer(unpack(payload))
+                else r:FireServer(unpack(payload)) end
+            end) then
+                n = n + 1
+                if n >= (limit or 2) then break end
+            end
+        end
+    end
+    return n
+end
+
+-- ===================== ESP =====================
+local function getDraw(model)
+    if draws[model] then return draws[model] end
+    local box = safe(function() return Drawing.new("Square") end)
+    local label = safe(function() return Drawing.new("Text") end)
+    local line = safe(function() return Drawing.new("Line") end)
+    local hpBg = safe(function() return Drawing.new("Square") end)
+    local hp = safe(function() return Drawing.new("Square") end)
+    if not box or not label then return nil end
+    box.Thickness = 1.4; box.Outline = true; box.Filled = false
+    label.Size = 12; label.Outline = true
+    label.Font = (Drawing.Fonts and Drawing.Fonts.UI) or 2
+    if line then line.Thickness = 1 line.Color = Color3.fromRGB(140, 210, 255) end
+    if hpBg and hp then
+        hpBg.Thickness = 0; hpBg.Filled = true; hpBg.Color = Color3.fromRGB(24, 24, 30)
+        hp.Thickness = 0; hp.Filled = true
+    end
+    draws[model] = { box = box, label = label, line = line, hpBg = hpBg, hp = hp }
+    return draws[model]
+end
+
+local function removeDraw(d)
+    for _, k in ipairs({ "box", "label", "line", "hpBg", "hp" }) do
+        if d[k] then safe(function() d[k]:Remove() end) end
+    end
+end
+local function clearDraws()
+    for _, d in pairs(draws) do removeDraw(d) end
+    draws = {}
+end
+
+local function projectBox(c, model, root)
+    local ok, cf, size = pcall(function() return model:GetBoundingBox() end)
+    if not ok or not cf or not size then return root.Position, Vector3.new(4, 5, 4), true end
+    local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
+    local on = false
+    local hx, hy, hz = size.X / 2, size.Y / 2, size.Z / 2
+    for _, x in ipairs({ -hx, hx }) do
+        for _, y in ipairs({ -hy, hy }) do
+            for _, z in ipairs({ -hz, hz }) do
+                local p, vis = c:WorldToScreenPoint(cf * Vector3.new(x, y, z))
+                if vis then on = true end
+                if p.X < minX then minX = p.X end
+                if p.X > maxX then maxX = p.X end
+                if p.Y < minY then minY = p.Y end
+                if p.Y > maxY then maxY = p.Y end
+            end
+        end
+    end
+    if minX == math.huge then return nil end
+    return Vector2.new(minX, minY), Vector2.new(maxX - minX, maxY - minY), on
+end
+
+local function updateESP(c)
+    if not C.ESP or not hasDrawing then
+        if next(draws) then clearDraws() end
+        return
+    end
+    local active, list = {}, {}
+    if C.ESPZombies or C.ESPBoss then for i = 1, #targets do list[#list + 1] = targets[i] end end
+    if C.ESPCrate then for i = 1, #pickups do list[#list + 1] = pickups[i] end end
+    local center = Vector2.new(c.ViewportSize.X / 2, c.ViewportSize.Y / 2)
+    for i = 1, #list do
+        local e = list[i]
+        local m, r = e.model, e.root
+        if m.Parent and r.Parent then
+            local isLoot = e.kind == "pickup"
+            local isBoss = e.kind == "boss"
+            if (isLoot and C.ESPCrate) or (isBoss and C.ESPBoss) or (not isLoot and not isBoss and C.ESPZombies) then
+                local d3 = dist(r.Position, c.CFrame.Position)
+                if d3 <= C.MaxDistance then
+                    active[m] = true
+                    local d = getDraw(m)
+                    if d then
+                        local pos, sz, vis = projectBox(c, m, r)
+                        if pos and sz and vis then
+                            local col = isLoot and Color3.fromRGB(255, 210, 80)
+                                or (isBoss and Color3.fromRGB(255, 70, 220) or Color3.fromRGB(255, 75, 75))
+                            d.box.Position, d.box.Size, d.box.Color, d.box.Visible = pos, sz, col, true
+                            local parts = {}
+                            if C.ESPName then parts[#parts + 1] = m.Name end
+                            if e.hum then parts[#parts + 1] = string.format("[%d/%d]", math.max(0, math.floor(e.hp)), math.floor(e.maxHp)) end
+                            if C.ESPDistance then parts[#parts + 1] = string.format("%.0fm", d3) end
+                            d.label.Text = table.concat(parts, " ")
+                            d.label.Position = Vector2.new(pos.X, pos.Y - 15)
+                            d.label.Color = col
+                            d.label.Visible = #parts > 0
+                            if d.hpBg and d.hp then
+                                local show = C.ESPHealth and e.hum and e.maxHp > 0
+                                local ratio = show and clamp(e.hp / e.maxHp, 0, 1) or 0
+                                d.hpBg.Position, d.hpBg.Size, d.hpBg.Visible = Vector2.new(pos.X, pos.Y + sz.Y + 3), Vector2.new(sz.X, 4), show or false
+                                d.hp.Position, d.hp.Size = Vector2.new(pos.X, pos.Y + sz.Y + 3), Vector2.new(sz.X * ratio, 4)
+                                d.hp.Color = Color3.fromRGB(255 * (1 - ratio), 255 * ratio, 60)
+                                d.hp.Visible = show or false
+                            end
+                            if d.line then
+                                d.line.From, d.line.To = center, pos + sz / 2
+                                d.line.Visible = C.ESPTracers and not isLoot
+                            end
+                        else
+                            d.box.Visible, d.label.Visible = false, false
+                            if d.line then d.line.Visible = false end
+                            if d.hpBg then d.hpBg.Visible = false end
+                            if d.hp then d.hp.Visible = false end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    for m, d in pairs(draws) do
+        if not active[m] then removeDraw(d) draws[m] = nil end
+    end
+end
+
+-- ===================== 瞄准 / 开火 =====================
+local function los(from, to)
+    if not C.AimWallCheck then return true end
+    local char = getChar()
+    if not char then return true end
+    local pr = RaycastParams.new()
+    pr.FilterType = Enum.RaycastFilterType.Exclude
+    pr.FilterDescendantsInstances = { char }
+    local ok, hit = pcall(function() return Workspace:Raycast(from, to - from, pr) end)
+    return (not ok) or hit == nil
+end
+
+local function findTarget(pos, fromCam)
+    local mode, c = C.AimMode, fromCam and cam() or nil
+    if C.AutoTargetBoss then mode = "Boss" end
+    local best, bestScore = nil, math.huge
+    for i = 1, #targets do
+        local t = targets[i]
+        if validT(t) then
+            local d = dist(t.root.Position, pos)
+            if d <= C.MaxDistance then
+                local head = t.root.Position + Vector3.new(0, C.AimHead and 2.4 or C.AimOffsetY, 0)
+                local pass = true
+                if c and C.AimFOVCheck then
+                    local dir = t.root.Position - c.CFrame.Position
+                    if dir.Magnitude > 0 then
+                        local ang = math.deg(math.acos(clamp(dir.Unit:Dot(c.CFrame.LookVector), -1, 1)))
+                        if ang > C.AimFOV / 2 then pass = false end
+                    end
+                end
+                if pass and c and not los(c.CFrame.Position, head) then pass = false end
+                if pass then
+                    local score = d
+                    if mode == "Boss" then
+                        score = t.kind == "boss" and d * 0.2 or d * 4 + 1000
+                    elseif mode == "Cluster" then
+                        local n = 0
+                        for j = 1, #targets do
+                            local o = targets[j]
+                            if validT(o) and dist(o.root.Position, t.root.Position) <= 22 then n = n + 1 end
+                        end
+                        score = d / (1 + n * 0.45)
+                        if t.kind == "boss" then score = score * 0.7 end
+                    end
+                    if score < bestScore then bestScore, best = score, t end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function updateAim(c)
+    if not C.Aimbot then return end
+    local t = findTarget(c.CFrame.Position, true)
+    if not t then return end
+    local aim = t.root.Position + Vector3.new(0, C.AimHead and 2.4 or C.AimOffsetY, 0)
+    if C.PredictLead and t.hum and t.hum.MoveDirection then
+        local mv = t.hum.MoveDirection
+        if mv.Magnitude > 0 then
+            aim = aim + mv * (dist(t.root.Position, c.CFrame.Position) / 60) * 0.12
+        end
+    end
+    c.CFrame = c.CFrame:Lerp(CFrame.lookAt(c.CFrame.Position, aim), C.AimSmooth)
+end
+
+local function stopFire()
+    if mouseDown and mouse1release then pcall(mouse1release) mouseDown = false end
+end
+
+local function updateFire(now)
+    local c = cam()
+    local should = C.AutoFire or (C.TriggerBot and C.Aimbot and findTarget(c and c.CFrame.Position or Vector3.zero, true) ~= nil)
+    if not should then stopFire() return end
+    if now - T.fire < C.FireDelay then return end
+    T.fire = now
+    if mouse1press and mouse1release then
+        if not mouseDown then pcall(mouse1press) mouseDown = true end
+        return
+    end
+    stopFire()
+    local tool = getChar() and getChar():FindFirstChildOfClass("Tool")
+    if tool then pcall(function() tool:Activate() end) end
+end
+
+-- ===================== 移动 / 风筝 / 收集 =====================
+local function nearestThreat(pos)
+    local best, bd = nil, math.huge
+    for i = 1, #targets do
+        local t = targets[i]
+        if validT(t) then
+            local d = dist(t.root.Position, pos)
+            local w = t.kind == "boss" and d * 0.8 or d
+            if w < bd then bd, best = w, t end
+        end
+    end
+    return best, bd
+end
+
+local function safeDir(pos, want)
+    local char = getChar()
+    if not C.WallAware or not char then return want end
+    local pr = RaycastParams.new()
+    pr.FilterType = Enum.RaycastFilterType.Exclude
+    pr.FilterDescendantsInstances = { char }
+    local function blocked(v)
+        local ok, r = pcall(function() return Workspace:Raycast(pos, v.Unit * 9, pr) end)
+        return ok and r ~= nil
+    end
+    if not blocked(want) then return want end
+    local a = Vector3.new(-want.Z, 0, want.X)
+    if not blocked(a) then return (a + want * 0.25).Unit end
+    if not blocked(-a) then return (-a + want * 0.25).Unit end
+    return want
+end
+
+local function updateKite()
+    if not C.AutoKite then return end
+    local r, h = pRoot(), pHum()
+    if not r or not h or not alive(h) then return end
+    local t = nearestThreat(r.Position)
+    if t and dist(t.root.Position, r.Position) < C.KiteDistance then
+        local away = r.Position - t.root.Position
+        away = Vector3.new(away.X, 0, away.Z)
+        if away.Magnitude < 0.01 then away = Vector3.new(1, 0, 0) end
+        away = safeDir(r.Position, away)
+        pcall(function() h:Move(away.Unit, true) end)
+        return
+    end
+    local best, bd = nil, C.CollectRange
+    for i = 1, #pickups do
+        local p = pickups[i]
+        if p.root and p.root.Parent then
+            local d = dist(p.root.Position, r.Position)
+            if d < bd then bd, best = d, p end
+        end
+    end
+    if best then
+        local dir = best.root.Position - r.Position
+        dir = safeDir(r.Position, Vector3.new(dir.X, 0, dir.Z))
+        pcall(function() h:Move(dir.Unit, true) end)
+    end
+end
+
+local function updateCollect()
+    if not C.AutoCollect then return end
+    local r, h = pRoot(), pHum()
+    if not r or not h or not alive(h) then return end
+    local low = h.MaxHealth > 0 and h.Health / h.MaxHealth * 100 <= 55
+    local best, bs = nil, math.huge
+    for i = 1, #pickups do
+        local p = pickups[i]
+        if p.root and p.root.Parent then
+            local d = dist(p.root.Position, r.Position)
+            if d <= C.CollectRange then
+                local sc = (low and containsAny(p.model.Name, C.HealKeys)) and d * 0.25 or d
+                if sc < bs then bs, best = sc, p end
+            end
+        end
+    end
+    if not best then return end
+    if firetouchinterest and best.root:IsA("BasePart") then
+        local char = getChar()
+        if char then
+            for _, part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    pcall(firetouchinterest, best.root, part, 0)
+                    pcall(firetouchinterest, best.root, part, 1)
+                end
+            end
+        end
+    end
+    if dist(best.root.Position, r.Position) > 4 then
+        pcall(function() h:MoveTo(best.root.Position) end)
+    end
+end
+
+local function updateMovement(now)
+    local h, r = pHum(), pRoot()
+    if not h or not r then return end
+    local base = 16
+    if C.SpeedBoost and C.Brutal then base = C.SpeedBoostValue end
+    local target = base * (C.WalkSpeedPct / 100)
+    if C.AutoKite or C.AutoCollect then target = math.max(target, base * 1.1) end
+    if math.abs(h.WalkSpeed - target) > 0.2 then pcall(function() h.WalkSpeed = target end) end
+
+    if C.Fly then
+        local c = cam()
+        local dir = Vector3.new(0, 0, 0)
+        local fwd = c and Vector3.new(c.CFrame.LookVector.X, 0, c.CFrame.LookVector.Z).Unit or Vector3.new(0, 0, -1)
+        local keys = UserInputService:GetKeysPressed()
+        for i = 1, #keys do
+            local k = keys[i].KeyCode
+            if k == Enum.KeyCode.W then dir = dir + fwd end
+            if k == Enum.KeyCode.S then dir = dir - fwd end
+            if k == Enum.KeyCode.A then dir = dir - Vector3.new(1, 0, 0) end
+            if k == Enum.KeyCode.D then dir = dir + Vector3.new(1, 0, 0) end
+            if k == Enum.KeyCode.Space then dir = dir + Vector3.new(0, 1, 0) end
+            if k == Enum.KeyCode.LeftControl then dir = dir - Vector3.new(0, 1, 0) end
+        end
+        -- 手机端：面板飞行方向键
+        for _, v in pairs(flyDir) do
+            if v == "W" then dir = dir + fwd end
+            if v == "S" then dir = dir - fwd end
+            if v == "A" then dir = dir - Vector3.new(1, 0, 0) end
+            if v == "D" then dir = dir + Vector3.new(1, 0, 0) end
+            if v == "UP" then dir = dir + Vector3.new(0, 1, 0) end
+            if v == "DN" then dir = dir - Vector3.new(0, 1, 0) end
+        end
+        if dir.Magnitude > 0 then dir = dir / dir.Magnitude end
+        pcall(function() r.CFrame = r.CFrame + dir * C.FlySpeed * 0.016 end)
+        pcall(function() h.PlatformStand = true end)
+    else
+        pcall(function() h.PlatformStand = false end)
+    end
+
+    if C.Noclip then
+        pcall(function()
+            for _, part in ipairs(getChar():GetDescendants()) do
+                if part:IsA("BasePart") then part.CanCollide = false end
+            end
+        end)
+    end
+
+    if C.AutoJump and alive(h) and now - T.jump >= 0.45 then
+        local t = nearestThreat(r.Position)
+        if t and dist(t.root.Position, r.Position) <= C.KiteDistance + 6 then
+            pcall(function() h.Jump = true end) T.jump = now
+        end
+    end
+    if C.JumpSpam and alive(h) then pcall(function() h.Jump = true end) end
+    if C.AutoHeal and now - T.heal > 2 and h.MaxHealth > 0 then
+        if h.Health / h.MaxHealth * 100 <= 55 then
+            if clickKeys({ "heal", "med kit", "medkit", "治疗", "血包" }, 1, 0.1) == 0 then
+                sendKey(Enum.KeyCode.H)
+            end
+            T.heal = now
+        end
+    end
+    if C.AutoReload and now - T.reload > 1.5 then
+        local a = ammoNum()
+        if a and a <= 0 then
+            if clickKeys({ "reload", "换弹", "装弹" }, 1, 0.1) == 0 then
+                sendKey(Enum.KeyCode.R)
+            end
+            T.reload = now
+        end
+    end
+    if C.Moonwalk then
+        local mv = h.MoveDirection
+        if mv.Magnitude > 0.1 then pcall(function() h:Move(-Vector3.new(mv.X, 0, mv.Z).Unit, true) end) end
+    end
+    if C.SafeSpot then
+        if h.MaxHealth > 0 and h.Health / h.MaxHealth * 100 >= 90 then safePos = r.Position
+        elseif h.MaxHealth > 0 and h.Health / h.MaxHealth * 100 <= 25 and safePos then
+            pcall(function() r.CFrame = CFrame.new(safePos) end)
+        end
+    end
+    if C.AntiAFK and now - T.afk > 25 then
+        T.afk = now
+        local vu = safe(function() return game:GetService("VirtualUser") end)
+        if vu then pcall(function() vu:CaptureController() end) pcall(function() vu:ClickButton2(Vector2.new()) end) end
+    end
+end
+
+-- ===================== 战斗自动化（真实按键 V / R + GUI） =====================
+local function hasBoss()
+    for i = 1, #targets do if targets[i].kind == "boss" and validT(targets[i]) then return true end end
+    return false
+end
+
+local function updateCombatAuto(now)
+    local h = pHum()
+    local hp = 100
+    if h and h.MaxHealth > 0 then hp = h.Health / h.MaxHealth * 100 end
+
+    -- 手机端优先点 GUI 按钮，PC 端再兜底 V / R 真实键位
+    if C.AutoBuyGun and now - T.buy > 1.2 then
+        local n = clickKeys({ "buy shotgun", "buy ak", "buy gun", "buy rifle", "buy",
+            "购买", "买枪", "new gun", "power" }, 1, 0.1)
+        if n == 0 then sendKey(Enum.KeyCode.V) end
+        T.buy = now
+    end
+    if C.AutoTurret and now - T.buy > 4 then
+        local n = clickKeys({ "drop auto turret", "auto turret", "turret", "炮塔", "放炮塔" }, 1, 0.1)
+        if n == 0 then sendKey(Enum.KeyCode.R) end
+        T.buy = now
+    end
+    if C.AutoBuyHealth and now - T.buy > 1.5 then
+        if clickKeys({ "health upgrade", "hp upgrade", "血量", "生命升级" }, 1, 0.1) > 0 then T.buy = now end
+    end
+
+    if C.AutoUltimate and now - T.ult > 1.2 and (hasBoss() or #targets >= 8) then
+        if clickKeys(C.UltKeys, 1, 0.1) > 0 then T.ult = now end
+    end
+    if C.AutoGear and now - T.gear > C.GearDelay then
+        if clickKeys(C.GearKeys, 3, 0.2) > 0 then T.gear = now end
+    end
+    if C.AutoBoost and now - T.boost > 2 then
+        local fire = C.BoostMode == "Always"
+            or (C.BoostMode == "BossWave" and (hasBoss() or waveNum() % 10 == 0))
+            or (C.BoostMode == "Swarm10" and #targets >= 10)
+        if fire and clickKeys(C.BoostKeys, 1, 0.1) > 0 then T.boost = now end
+    end
+    if C.AutoBunker and hp <= C.BunkerHP then clickKeys(C.BunkerKeys, 1, 0.8) end
+    if C.AutoRevive and h and not alive(h) then clickKeys(C.ReviveKeys, 1, 1.0) end
+    if C.AutoSkipWave and not hasBoss() then clickKeys(C.SkipKeys, 1, 1.5) end
+    if C.AutoDash and now - T.dash > C.DashCooldown then
+        local t, d = nearestThreat(pRoot() and pRoot().Position or Vector3.zero)
+        if t and d <= C.DashRange then
+            if clickKeys(C.DashKeys, 1, 0.1) == 0 then sendKey(Enum.KeyCode.LeftShift) end
+            T.dash = now
+        end
+    end
+    if C.AutoPickCards then
+        local keys = C.CardPriority == "Gun" and { "gun","damage","fire rate","枪","伤害","射速" }
+            or C.CardPriority == "Body" and { "health","hp","armor","生命","血量","护甲" }
+            or C.CardPriority == "Skill" and { "skill","ability","cooldown","技能","冷却","大招" }
+            or C.CardKeys
+        clickKeys(keys, 1, 0.8)
+    end
+end
+
+-- ===================== 大厅 / 奖励 =====================
+local function updateLobby()
+    if C.ClaimRewards then clickKeys(C.ClaimKeys, 8, 0.5) end
+    if C.BuyAll then clickKeys(C.BuyKeys, 8, 0.5) end
+    if C.UpgradeAll then clickKeys(C.UpgradeKeys, 8, 0.5) end
+    if C.CrateMode == "1x" then
+        if clickKeys({ "open 1", "open crate", "打开1", "开启", "单抽" }, 1, 1.2) > 0 then C.CrateMode = "关" end
+    elseif C.CrateMode == "10x" then
+        if clickKeys({ "open 10", "打开10", "开10", "十连" }, 1, 1.2) > 0 then C.CrateMode = "关" end
+    end
+    if C.MergePets then clickKeys({ "merge", "合并", "合成" }, 3, 1.0) end
+    if C.ReleasePets then clickKeys({ "release", "释放", "放生" }, 3, 1.0) end
+    if C.BetweenRun or C.QuickStart then
+        if clickKeys(C.LeaveKeys, 1, 1.5) > 0 then clickKeys(C.StartKeys, 1, 1.5) end
+    end
+end
+
+local function updateLimits(now)
+    if C.RunLimit > 0 and runCount >= C.RunLimit and now - T.leave > 3 then
+        T.leave = now clickKeys(C.LeaveKeys, 1, 0.2) C.RunLimit = 0
+    end
+    if C.WaveLimit > 0 then
+        local w = waveNum()
+        if w > 0 and w >= C.WaveLimit and now - T.leave > 3 then
+            T.leave = now clickKeys(C.LeaveKeys, 1, 0.2)
+        end
+    end
+end
+
+-- ===================== 娱乐 / 显示 =====================
+local overlay = {}
+local function clearOverlay()
+    for i = 1, #overlay do pcall(function() overlay[i]:Destroy() end) end
+    overlay = {}
+end
+local function makeOverlay()
+    if #overlay > 0 or not (C.ShowRadar or C.ShowCrosshair) then
+        if #overlay > 0 and not (C.ShowRadar or C.ShowCrosshair) then clearOverlay() end
+        return
+    end
+    local su = Instance.new("ScreenGui")
+    su.Name = "PZA_Overlay"; su.ResetOnSpawn = false; su.IgnoreGuiInset = true
+    su.Parent = PlayerGui
+    local cx = Instance.new("Frame")
+    cx.Size = UDim2.fromOffset(2, 12); cx.BorderSizePixel = 0
+    cx.BackgroundColor3 = Color3.fromRGB(255, 255, 255); cx.Parent = su
+    local cy = Instance.new("Frame")
+    cy.Size = UDim2.fromOffset(12, 2); cy.BorderSizePixel = 0
+    cy.BackgroundColor3 = Color3.fromRGB(255, 255, 255); cy.Parent = su
+    local radar = Instance.new("Frame")
+    radar.Size = UDim2.fromOffset(140, 140); radar.Position = UDim2.new(1, -152, 0, 52)
+    radar.BackgroundColor3 = Color3.fromRGB(14, 18, 28); radar.BackgroundTransparency = 0.25
+    radar.BorderSizePixel = 0; radar.Parent = su
+    local corner = Instance.new("UICorner"); corner.CornerRadius = UDim.new(0, 10); corner.Parent = radar
+    local dots = {}
+    for i = 1, 24 do
+        local d = Instance.new("Frame")
+        d.Size = UDim2.fromOffset(5, 5); d.BorderSizePixel = 0
+        d.BackgroundTransparency = 1; d.Parent = radar
+        dots[#dots + 1] = d
+    end
+    overlay = { su, cx, cy, radar, dots }
+end
+
+local function updateOverlay()
+    makeOverlay()
+    if #overlay < 5 then return end
+    local c = cam()
+    local mid = c and c.ViewportSize / 2 or Vector2.new(540, 1200)
+    overlay[2].Position = UDim2.fromOffset(mid.X - 1, mid.Y - 6)
+    overlay[3].Position = UDim2.fromOffset(mid.X - 6, mid.Y - 1)
+    overlay[2].Visible, overlay[3].Visible = C.ShowCrosshair, C.ShowCrosshair
+    overlay[4].Visible = C.ShowRadar
+    if not C.ShowRadar then return end
+    local r = pRoot()
+    local fwd = c and Vector3.new(c.CFrame.LookVector.X, 0, c.CFrame.LookVector.Z) or Vector3.new(0, 0, -1)
+    if fwd.Magnitude > 0 then fwd = fwd / fwd.Magnitude end
+    local right = Vector3.new(-fwd.Z, 0, fwd.X)
+    local dots, idx, scale = overlay[5], 1, 65 / math.max(C.RadarRange, 10)
+    local function put(pos, col, sz)
+        if idx > #dots or not r then return end
+        local rel, d = pos - r.Position, dots[idx]
+        local fx, fz = rel:Dot(right), rel:Dot(fwd)
+        d.BackgroundColor3, d.BackgroundTransparency = col, 0
+        d.Size = UDim2.fromOffset(sz, sz)
+        d.Position = UDim2.fromOffset(70 + fx * scale - sz / 2, 70 - fz * scale - sz / 2)
+        idx = idx + 1
+    end
+    for i = 1, #targets do
+        local t = targets[i]
+        if validT(t) then put(t.root.Position,
+            t.kind == "boss" and Color3.fromRGB(255, 70, 220) or Color3.fromRGB(255, 75, 75),
+            t.kind == "boss" and 8 or 5) end
+    end
+    for i = 1, #pickups do
+        local p = pickups[i]
+        if p.root and p.root.Parent then put(p.root.Position, Color3.fromRGB(255, 210, 80), 4) end
+    end
+    while idx <= #dots do dots[idx].BackgroundTransparency = 1 idx = idx + 1 end
+end
+
+local function updateFun(now)
+    local c, h, r = cam(), pHum(), pRoot()
+    if C.SpinBot and c and CFrame.Angles then
+        c.CFrame = c.CFrame * CFrame.Angles(0, math.rad(C.SpinSpeed * 0.016), 0)
+    end
+    if C.FakePing then
+        local si = safe(function() return game:GetService("Stats").Network.ServerStatsItem end)
+        if si then pcall(function() si["Data Ping"]:SetSampleValue(C.FakePingValue) end) end
+    end
+    if C.LootMagnet and r then
+        for i = 1, #pickups do
+            local p = pickups[i]
+            if p.root and p.root.Parent and dist(p.root.Position, r.Position) <= C.MagnetRange then
+                pcall(function() p.root.CFrame = CFrame.new(r.Position) end)
+            end
+        end
+    end
+    if C.OrbitTarget and r and h then
+        local t = findTarget(r.Position, false)
+        if t and validT(t) then
+            orbitAngle = orbitAngle + 0.02
+            local goal = t.root.Position + Vector3.new(math.cos(orbitAngle) * C.OrbitRadius, 0, math.sin(orbitAngle) * C.OrbitRadius)
+            local dir = goal - r.Position
+            dir = Vector3.new(dir.X, 0, dir.Z)
+            if dir.Magnitude > 1 then pcall(function() h:Move(dir.Unit, true) end) end
+        end
+    end
+    if C.RainbowName and now - T.hud > 0.2 then
+        local hue = (now * 0.3) % 1
+        local hum = pHum()
+        if hum then pcall(function() hum.DisplayName = "PZA " .. math.floor(hue * 360) end) end
+    end
+end
+
+-- ===================== [实验] 本地强改 / 远程广播 =====================
+local function updateBrutal(now)
+    if not C.Brutal then return end
+    local h = pHum()
+    if C.GodMode and h then
+        pcall(function() h.MaxHealth = math.max(h.MaxHealth, 100000) h.Health = h.MaxHealth end)
+    end
+    if C.InfiniteAmmo and now - T.hud > 0.25 then
+        local ok, desc = pcall(function() return PlayerGui:GetDescendants() end)
+        if ok and desc then
+            for i = 1, #desc do
+                local d = desc[i]
+                if d:IsA("TextLabel") and (lower(d.Text):find("ammo") or lower(d.Text):find("弹")) then
+                    local n = tonumber((d.Text or ""):match("(%d+)"))
+                    if n then pcall(function() d.Text = "9999" end) end
+                end
+            end
+        end
+    end
+    if C.JumpBoost and h then
+        pcall(function() h.UseJumpPower = true h.JumpPower = C.JumpPower end)
+    end
+    if C.OneShot and now - T.spoof > 0.4 then
+        T.spoof = now
+        broadcast({ "damage", "hit", "shoot", "fire", "attack" }, { 999999, targets[1] and targets[1].model }, 2)
+    end
+    if C.RemoteSpoof and now - T.spoof > 0.3 then
+        T.spoof = now
+        broadcast({ "shoot", "fire", "weapon", "gun" }, { true }, 2)
+    end
+    if C.RemoteReward and now - T.spoof > 1.0 then
+        T.spoof = now
+        broadcast({ "claim", "reward", "daily", "gift" }, { "all" }, 2)
+    end
+    if C.FreezeZombies or C.SlowZombies then
+        for i = 1, #targets do
+            local th = targets[i].hum
+            if th then
+                pcall(function() th.WalkSpeed = C.FreezeZombies and 0 or 16 * C.SlowFactor end)
+            end
+        end
+    end
+    if C.DefuseBoss then
+        for i = 1, #targets do
+            local t = targets[i]
+            if t.kind == "boss" and t.hum then pcall(function() t.hum.Health = math.min(t.hum.Health, 1) end) end
+        end
+    end
+    if C.KillAura and now - T.aura >= C.KillAuraDelay then
+        local r = pRoot()
+        if r then
+            for i = 1, #targets do
+                local t = targets[i]
+                if validT(t) and dist(t.root.Position, r.Position) <= C.KillAuraRange then
+                    T.aura = now
+                    if t.hum then pcall(function() t.hum.Health = 0 end) end
+                    broadcast({ "damage", "hit", "kill" }, { 9999999, t.model }, 2)
+                    break
+                end
+            end
+        end
+    end
+end
+
+-- ===================== 面板 UI（自包含，手机友好） =====================
+local UI = { W = 318, H = 428, TABW = 76, tabs = {}, pages = {}, toggles = {}, sliders = {}, options = {}, labels = {} }
+
+local function corner(parent, r)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, r or 8)
+    c.Parent = parent
+    return c
+end
+local function stroke(parent, col, th)
+    local s = Instance.new("UIStroke")
+    s.Color = col or Color3.fromRGB(72, 78, 106)
+    s.Thickness = th or 1
+    s.Parent = parent
+    return s
+end
+
+local function buildUI()
+    local su = Instance.new("ScreenGui")
+    su.Name = "PZA_MobileHub"; su.ResetOnSpawn = false; su.IgnoreGuiInset = true
+    su.Parent = PlayerGui
+    UI.gui = su
+
+    local main = Instance.new("Frame")
+    main.Size = UDim2.fromOffset(UI.W, UI.H)
+    main.Position = UDim2.new(0.5, -UI.W / 2, 0.5, -UI.H / 2)
+    main.BackgroundColor3 = Color3.fromRGB(17, 19, 28)
+    main.BorderSizePixel = 0
+    main.Parent = su
+    corner(main, 12)
+    stroke(main, Color3.fromRGB(70, 78, 112), 1.2)
+    UI.main = main
+
+    -- 标题栏（可拖动）
+    local top = Instance.new("Frame")
+    top.Size = UDim2.new(1, 0, 0, 42)
+    top.BackgroundColor3 = Color3.fromRGB(28, 32, 48)
+    top.BorderSizePixel = 0
+    top.Parent = main
+    corner(top, 12)
+    local grad = Instance.new("UIGradient")
+    grad.Color = ColorSequence.new(Color3.fromRGB(74, 52, 130), Color3.fromRGB(28, 32, 48))
+    grad.Rotation = 90
+    grad.Parent = top
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -76, 1, 0)
+    title.Position = UDim2.fromOffset(12, 0)
+    title.BackgroundTransparency = 1
+    title.Text = "🧟 PZA HUB  ·  Mobile"
+    title.TextColor3 = Color3.fromRGB(245, 246, 255)
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 14
+    title.Parent = top
+
+    local minBtn = Instance.new("TextButton")
+    minBtn.Size = UDim2.fromOffset(28, 26)
+    minBtn.Position = UDim2.new(1, -62, 0, 8)
+    minBtn.BackgroundColor3 = Color3.fromRGB(54, 58, 82)
+    minBtn.TextColor3 = Color3.fromRGB(235, 238, 255)
+    minBtn.Text = "—"; minBtn.TextSize = 14
+    minBtn.Font = Enum.Font.GothamBold
+    minBtn.Parent = top
+    corner(minBtn, 6)
+
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Size = UDim2.fromOffset(28, 26)
+    closeBtn.Position = UDim2.new(1, -32, 0, 8)
+    closeBtn.BackgroundColor3 = Color3.fromRGB(130, 46, 66)
+    closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    closeBtn.Text = "×"; closeBtn.TextSize = 16
+    closeBtn.Font = Enum.Font.GothamBold
+    closeBtn.Parent = top
+    corner(closeBtn, 6)
+
+    -- 状态栏
+    local bar = Instance.new("Frame")
+    bar.Size = UDim2.new(1, 0, 0, 24)
+    bar.Position = UDim2.fromOffset(0, 42)
+    bar.BackgroundColor3 = Color3.fromRGB(22, 26, 38)
+    bar.BorderSizePixel = 0
+    bar.Parent = main
+    local status = Instance.new("TextLabel")
+    status.Size = UDim2.new(1, -12, 1, 0)
+    status.Position = UDim2.fromOffset(6, 0)
+    status.BackgroundTransparency = 1
+    status.TextColor3 = Color3.fromRGB(150, 215, 255)
+    status.TextXAlignment = Enum.TextXAlignment.Left
+    status.TextSize = 11
+    status.Font = Enum.Font.Code
+    status.Text = "僵尸 0 · 掉落 0 · 波 0"
+    status.Parent = bar
+    UI.status = status
+
+    -- 左侧 Tab 栏
+    local side = Instance.new("Frame")
+    side.Size = UDim2.new(0, UI.TABW, 1, -66)
+    side.Position = UDim2.fromOffset(0, 66)
+    side.BackgroundColor3 = Color3.fromRGB(20, 23, 34)
+    side.BorderSizePixel = 0
+    side.Parent = main
+    local sideLayout = Instance.new("UIListLayout")
+    sideLayout.Padding = UDim.new(0, 4)
+    sideLayout.Parent = side
+
+    -- 右侧内容
+    local content = Instance.new("Frame")
+    content.Size = UDim2.new(1, -UI.TABW, 1, -66)
+    content.Position = UDim2.fromOffset(UI.TABW, 66)
+    content.BackgroundTransparency = 1
+    content.Parent = main
+
+    local tabs = {
+        { "⚔ 战斗", "Combat", Color3.fromRGB(215, 78, 86) },
+        { "🌾 刷取", "Farm", Color3.fromRGB(90, 195, 130) },
+        { "🏠 大厅", "Lobby", Color3.fromRGB(105, 160, 235) },
+        { "✨ 娱乐", "Fun", Color3.fromRGB(185, 125, 235) },
+        { "⚡ 实验", "Brutal", Color3.fromRGB(235, 165, 70) },
+        { "ℹ 说明", "Info", Color3.fromRGB(130, 150, 185) },
+    }
+    for i = 1, #tabs do
+        local name, id, accent = tabs[i][1], tabs[i][2], tabs[i][3]
+        local tb = Instance.new("TextButton")
+        tb.Size = UDim2.new(1, -8, 0, 40)
+        tb.BackgroundColor3 = Color3.fromRGB(30, 34, 50)
+        tb.TextColor3 = Color3.fromRGB(190, 198, 225)
+        tb.Text = name; tb.TextSize = 12; tb.Font = Enum.Font.GothamBold
+        tb.Parent = side; corner(tb, 7)
+        local ind = Instance.new("Frame")
+        ind.Size = UDim2.fromOffset(3, 22)
+        ind.Position = UDim2.fromOffset(0, 9)
+        ind.BackgroundColor3 = accent
+        ind.Visible = false
+        ind.Parent = tb
+        corner(ind, 2)
+
+        local page = Instance.new("ScrollingFrame")
+        page.Size = UDim2.new(1, 0, 1, 0)
+        page.BackgroundTransparency = 1
+        page.BorderSizePixel = 0
+        page.ScrollBarThickness = 3
+        page.ScrollBarImageColor3 = Color3.fromRGB(90, 100, 140)
+        page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        page.CanvasSize = UDim2.fromOffset(0, 0)
+        page.Visible = (i == 1)
+        page.Parent = content
+        local lay = Instance.new("UIListLayout")
+        lay.Padding = UDim.new(0, 5)
+        lay.Parent = page
+        local pad = Instance.new("UIPadding")
+        pad.PaddingLeft = UDim.new(0, 8)
+        pad.PaddingRight = UDim.new(0, 8)
+        pad.PaddingTop = UDim.new(0, 6)
+        pad.PaddingBottom = UDim.new(0, 6)
+        pad.Parent = page
+
+        UI.tabs[id] = { btn = tb, page = page, ind = ind, accent = accent }
+        UI.pages[id] = page
+        tb.MouseButton1Click:Connect(function() UI.select(id) end)
+    end
+
+    -- 拖动标题栏
+    local dragging, dragStart, startPos = false, nil, nil
+    top.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = main.Position
+        end
+    end)
+    top.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X,
+                startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+    end)
+
+    minBtn.MouseButton1Click:Connect(function()
+        main.Visible = not main.Visible
+        if not main.Visible then
+            local pill = Instance.new("TextButton")
+            pill.Name = "PZA_Pill"; pill.Size = UDim2.fromOffset(96, 30)
+            pill.Position = UDim2.fromOffset(8, 50)
+            pill.BackgroundColor3 = Color3.fromRGB(74, 52, 130)
+            pill.TextColor3 = Color3.fromRGB(255, 255, 255)
+            pill.Text = "🧟 PZA"; pill.TextSize = 12
+            pill.Font = Enum.Font.GothamBold; pill.Parent = su
+            corner(pill, 8)
+            pill.MouseButton1Click:Connect(function()
+                main.Visible = true
+                pcall(function() pill:Destroy() end)
+            end)
+        end
+    end)
+    closeBtn.MouseButton1Click:Connect(function() if G.PZA_HUB then G.PZA_HUB.Stop() end end)
+
+    UI.select("Combat")
+    return UI
+end
+
+function UI.select(id)
+    for k, v in pairs(UI.tabs) do
+        local on = k == id
+        v.page.Visible = on
+        v.ind.Visible = on
+        v.btn.BackgroundColor3 = on and Color3.fromRGB(42, 46, 68) or Color3.fromRGB(30, 34, 50)
+        v.btn.TextColor3 = on and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(180, 188, 215)
+    end
+end
+
+local function row(parent, height)
+    local f = Instance.new("Frame")
+    f.Size = UDim2.new(1, 0, 0, height or 34)
+    f.BackgroundColor3 = Color3.fromRGB(27, 30, 44)
+    f.BorderSizePixel = 0
+    f.Parent = parent
+    corner(f, 7)
+    return f
+end
+
+local function addToggle(tab, label, field, accent)
+    local page = UI.pages[tab]
+    local f = row(page, 34)
+    local lb = Instance.new("TextLabel")
+    lb.Size = UDim2.new(1, -54, 1, 0)
+    lb.Position = UDim2.fromOffset(10, 0)
+    lb.BackgroundTransparency = 1
+    lb.Text = label
+    lb.TextColor3 = Color3.fromRGB(228, 232, 248)
+    lb.TextXAlignment = Enum.TextXAlignment.Left
+    lb.TextSize = 12; lb.Font = Enum.Font.Gotham
+    lb.Parent = f
+
+    local track = Instance.new("Frame")
+    track.Size = UDim2.fromOffset(36, 20)
+    track.Position = UDim2.new(1, -44, 0.5, -10)
+    track.BackgroundColor3 = Color3.fromRGB(58, 62, 82)
+    track.BorderSizePixel = 0
+    track.Parent = f
+    corner(track, 10)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.fromOffset(16, 16)
+    knob.Position = UDim2.fromOffset(2, 2)
+    knob.BackgroundColor3 = Color3.fromRGB(230, 232, 245)
+    knob.BorderSizePixel = 0
+    knob.Parent = track
+    corner(knob, 8)
+
+    local ac = accent or UI.tabs[tab].accent
+    local function refresh()
+        local on = C[field] and true or false
+        track.BackgroundColor3 = on and ac or Color3.fromRGB(58, 62, 82)
+        knob.Position = on and UDim2.fromOffset(18, 2) or UDim2.fromOffset(2, 2)
+    end
+    local hit = Instance.new("TextButton")
+    hit.Size = UDim2.new(1, 0, 1, 0)
+    hit.BackgroundTransparency = 1; hit.Text = ""
+    hit.Parent = f
+    hit.MouseButton1Click:Connect(function()
+        if not C.Master then return end
+        C[field] = not C[field]
+        refresh()
+    end)
+    UI.toggles[field] = refresh
+    refresh()
+end
+
+local function addSlider(tab, label, field, minV, maxV, stepV)
+    local f = row(UI.pages[tab], 44)
+    local lb = Instance.new("TextLabel")
+    lb.Size = UDim2.new(1, -10, 0, 16)
+    lb.Position = UDim2.fromOffset(10, 3)
+    lb.BackgroundTransparency = 1
+    lb.TextXAlignment = Enum.TextXAlignment.Left
+    lb.TextSize = 11; lb.Font = Enum.Font.Code
+    lb.TextColor3 = Color3.fromRGB(190, 205, 235)
+    lb.Parent = f
+
+    local bg = Instance.new("Frame")
+    bg.Size = UDim2.new(1, -20, 0, 8)
+    bg.Position = UDim2.fromOffset(10, 28)
+    bg.BackgroundColor3 = Color3.fromRGB(48, 52, 72)
+    bg.BorderSizePixel = 0
+    bg.Parent = f
+    corner(bg, 4)
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new(0.5, 0, 1, 0)
+    fill.BackgroundColor3 = UI.tabs[tab].accent
+    fill.BorderSizePixel = 0
+    fill.Parent = bg
+    corner(fill, 4)
+
+    local ac = UI.tabs[tab].accent
+    local function refresh()
+        local ratio = clamp((C[field] - minV) / (maxV - minV), 0, 1)
+        fill.Size = UDim2.new(ratio, 0, 1, 0)
+        lb.Text = string.format("%s  %s", label, tostring(C[field]))
+    end
+    local dragging = false
+    local function apply(x)
+        local ratio = clamp((x - bg.AbsolutePosition.X) / math.max(bg.AbsoluteSize.X, 1), 0, 1)
+        local v = minV + (maxV - minV) * ratio
+        v = math.floor(v / stepV + 0.5) * stepV
+        C[field] = math.floor(v * 100) / 100
+        refresh()
+    end
+    bg.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            dragging = true apply(inp.Position.X)
+        end
+    end)
+    bg.InputChanged:Connect(function(inp)
+        if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+            apply(inp.Position.X)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then dragging = false end
+    end)
+    UI.sliders[field] = refresh
+    refresh()
+end
+
+local function addOption(tab, label, field, choices)
+    local f = row(UI.pages[tab], 34)
+    local lb = Instance.new("TextLabel")
+    lb.Size = UDim2.new(0.52, 0, 1, 0)
+    lb.Position = UDim2.fromOffset(10, 0)
+    lb.BackgroundTransparency = 1
+    lb.TextXAlignment = Enum.TextXAlignment.Left
+    lb.Text = label; lb.TextSize = 12; lb.Font = Enum.Font.Gotham
+    lb.TextColor3 = Color3.fromRGB(228, 232, 248)
+    lb.Parent = f
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0.42, 0, 0, 24)
+    b.Position = UDim2.new(0.54, 0, 0.5, -12)
+    b.BackgroundColor3 = Color3.fromRGB(46, 50, 74)
+    b.TextColor3 = Color3.fromRGB(255, 255, 255)
+    b.TextSize = 11; b.Font = Enum.Font.GothamBold
+    b.Parent = f; corner(b, 6)
+    local idx = 1
+    for i = 1, #choices do if choices[i] == C[field] then idx = i end end
+    local function refresh()
+        b.Text = tostring(C[field])
+    end
+    b.MouseButton1Click:Connect(function()
+        idx = idx % #choices + 1
+        C[field] = choices[idx]
+        refresh()
+    end)
+    UI.options[field] = refresh
+    refresh()
+end
+
+local function addSection(tab, text)
+    local lb = Instance.new("TextLabel")
+    lb.Size = UDim2.new(1, 0, 0, 22)
+    lb.BackgroundTransparency = 1
+    lb.Text = "  " .. text
+    lb.TextColor3 = UI.tabs[tab].accent
+    lb.TextXAlignment = Enum.TextXAlignment.Left
+    lb.TextSize = 11; lb.Font = Enum.Font.GothamBold
+    lb.Parent = UI.pages[tab]
+end
+
+local function addButton(tab, label, fn)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, 0, 0, 30)
+    b.BackgroundColor3 = Color3.fromRGB(44, 48, 72)
+    b.TextColor3 = Color3.fromRGB(230, 235, 255)
+    b.Text = label; b.TextSize = 12; b.Font = Enum.Font.GothamBold
+    b.Parent = UI.pages[tab]; corner(b, 7)
+    b.MouseButton1Click:Connect(function() pcall(fn) end)
+    return b
+end
+
+local function addInfo(tab, text)
+    local lb = Instance.new("TextLabel")
+    lb.Size = UDim2.new(1, 0, 0, 160)
+    lb.BackgroundTransparency = 1
+    lb.Text = text
+    lb.TextColor3 = Color3.fromRGB(175, 186, 215)
+    lb.TextXAlignment = Enum.TextXAlignment.Left
+    lb.TextYAlignment = Enum.TextYAlignment.Top
+    lb.TextWrapped = true
+    lb.TextSize = 11; lb.Font = Enum.Font.Code
+    lb.Parent = UI.pages[tab]
+end
+
+local function buildControls()
+    -- Combat
+    addSection("Combat", "视觉 ESP")
+    addToggle("Combat", "ESP 方框", "ESP")
+    addToggle("Combat", "僵尸 ESP", "ESPZombies")
+    addToggle("Combat", "Boss 高亮", "ESPBoss")
+    addToggle("Combat", "掉落物金框", "ESPCrate")
+    addToggle("Combat", "拖线 Tracers", "ESPTracers")
+    addToggle("Combat", "血条", "ESPHealth")
+    addToggle("Combat", "名字 / 血量", "ESPName")
+    addToggle("Combat", "距离", "ESPDistance")
+    addSection("Combat", "瞄准与开火")
+    addToggle("Combat", "自动瞄准", "Aimbot")
+    addOption("Combat", "瞄准模式", "AimMode", { "Nearest", "Cluster", "Boss" })
+    addToggle("Combat", "爆头偏移", "AimHead")
+    addToggle("Combat", "FOV 范围限制", "AimFOVCheck")
+    addToggle("Combat", "墙体遮挡检测", "AimWallCheck")
+    addToggle("Combat", "提前量预判", "PredictLead")
+    addToggle("Combat", "自动开火", "AutoFire")
+    addToggle("Combat", "准星触发", "TriggerBot")
+    addSlider("Combat", "平滑度", "AimSmooth", 0.05, 0.9, 0.05)
+    addSlider("Combat", "开火间隔", "FireDelay", 0.05, 0.4, 0.01)
+    addSlider("Combat", "最大距离", "MaxDistance", 80, 400, 10)
+    addSection("Combat", "技能与保命")
+    addToggle("Combat", "自动大招", "AutoUltimate")
+    addToggle("Combat", "自动装备 1-3 槽", "AutoGear")
+    addToggle("Combat", "自动加速", "AutoBoost")
+    addOption("Combat", "加速触发", "BoostMode", { "Always", "BossWave", "Swarm10" })
+    addToggle("Combat", "自动跳过波次", "AutoSkipWave")
+    addToggle("Combat", "自动复活", "AutoRevive")
+    addToggle("Combat", "低血自动掩体", "AutoBunker")
+    addSlider("Combat", "掩体触发 HP%", "BunkerHP", 10, 80, 5)
+    addToggle("Combat", "无相机震动", "NoShake")
+    addToggle("Combat", "瞬时转机枪", "InstantSpin")
+
+    -- Farm
+    addSection("Farm", "自动刷取")
+    addToggle("Farm", "自动风筝 [K]", "AutoKite")
+    addToggle("Farm", "墙壁 / 角落感知", "WallAware")
+    addSlider("Farm", "风筝距离", "KiteDistance", 10, 80, 2)
+    addToggle("Farm", "自动收集掉落 [G]", "AutoCollect")
+    addSlider("Farm", "拾取范围", "CollectRange", 20, 120, 5)
+    addToggle("Farm", "自动冲刺 Dodge", "AutoDash")
+    addSlider("Farm", "冲刺触发距离", "DashRange", 6, 40, 2)
+    addToggle("Farm", "受阻自动跳", "AutoJump")
+    addToggle("Farm", "低血自动治疗", "AutoHeal")
+    addToggle("Farm", "空弹自动换弹", "AutoReload")
+    addSlider("Farm", "移速倍率 %", "WalkSpeedPct", 100, 250, 10)
+    addSection("Farm", "局内经济（真实按键 V / R）")
+    addToggle("Farm", "自动按 V 买新枪", "AutoBuyGun")
+    addToggle("Farm", "自动按 R 放炮塔", "AutoTurret")
+    addToggle("Farm", "自动买血量升级", "AutoBuyHealth")
+    addToggle("Farm", "自动选卡", "AutoPickCards")
+    addOption("Farm", "选卡倾向", "CardPriority", { "Balanced", "Gun", "Body", "Skill" })
+    addToggle("Farm", "安全点回退", "SafeSpot")
+    addSlider("Farm", "局数上限 0=不限", "RunLimit", 0, 20, 1)
+    addSlider("Farm", "波数上限 0=不限", "WaveLimit", 0, 100, 5)
+    addToggle("Farm", "反挂机", "AntiAFK")
+
+    -- Lobby
+    addSection("Lobby", "奖励与商店")
+    addToggle("Lobby", "领取全部奖励", "ClaimRewards")
+    addToggle("Lobby", "购买全部可负担武器", "BuyAll")
+    addToggle("Lobby", "升级全部武器装备", "UpgradeAll")
+    addOption("Lobby", "开箱 1x / 10x", "CrateMode", { "关", "1x", "10x" })
+    addToggle("Lobby", "合并全部宠物", "MergePets")
+    addToggle("Lobby", "释放多余宠物", "ReleasePets")
+    addSection("Lobby", "流程自动化")
+    addToggle("Lobby", "快速开始匹配", "QuickStart")
+    addToggle("Lobby", "局间自动回大厅", "BetweenRun")
+    addButton("Lobby", "立即扫描 GUI 按钮", function() scanGui() end)
+
+    -- Fun
+    addSection("Fun", "显示")
+    addToggle("Fun", "雷达", "ShowRadar")
+    addSlider("Fun", "雷达范围", "RadarRange", 60, 300, 10)
+    addToggle("Fun", "准星", "ShowCrosshair")
+    addSection("Fun", "有趣")
+    addToggle("Fun", "SpinBot 转视角", "SpinBot")
+    addSlider("Fun", "旋转速度", "SpinSpeed", 1, 20, 1)
+    addToggle("Fun", "假 Ping", "FakePing")
+    addSlider("Fun", "假 Ping 值", "FakePingValue", 100, 999, 50)
+    addToggle("Fun", "掉落磁铁", "LootMagnet")
+    addSlider("Fun", "磁铁范围", "MagnetRange", 15, 80, 5)
+    addToggle("Fun", "绕怪环绕", "OrbitTarget")
+    addSlider("Fun", "环绕半径", "OrbitRadius", 8, 45, 2)
+    addToggle("Fun", "抽风跳", "JumpSpam")
+    addToggle("Fun", "月光步", "Moonwalk")
+    addToggle("Fun", "彩虹名字", "RainbowName")
+
+    -- Brutal
+    addSection("Brutal", "[实验] 本地强改 · 按 B 总闸")
+    addToggle("Brutal", "⚡ 暴力总开关 [B]", "Brutal")
+    addToggle("Brutal", "GodMode 本地锁血", "GodMode")
+    addToggle("Brutal", "无限弹药显示", "InfiniteAmmo")
+    addToggle("Brutal", "OneShot 远程尝试", "OneShot")
+    addToggle("Brutal", "KillAura 近战光环", "KillAura")
+    addSlider("Brutal", "光环范围", "KillAuraRange", 6, 40, 2)
+    addToggle("Brutal", "超速", "SpeedBoost")
+    addSlider("Brutal", "超速值", "SpeedBoostValue", 20, 80, 2)
+    addToggle("Brutal", "超级跳", "JumpBoost")
+    addSlider("Brutal", "跳跃力", "JumpPower", 50, 200, 10)
+    addToggle("Brutal", "冻结僵尸", "FreezeZombies")
+    addToggle("Brutal", "减速僵尸", "SlowZombies")
+    addSlider("Brutal", "减速系数", "SlowFactor", 0.1, 0.8, 0.05)
+    addToggle("Brutal", "Boss 压血到 1", "DefuseBoss")
+    addToggle("Brutal", "远程开火广播", "RemoteSpoof")
+    addToggle("Brutal", "远程领奖广播", "RemoteReward")
+    addSection("Brutal", "自由移动")
+    addToggle("Brutal", "飞行 [T]", "Fly")
+    addSlider("Brutal", "飞行速度", "FlySpeed", 20, 150, 5)
+    -- 手机端飞行方向键（按住持续移动）
+    local flyRow = row(UI.pages.Brutal, 38)
+    local fkeys = { "W", "A", "S", "D", "UP", "DN" }
+    for i = 1, #fkeys do
+        local k = fkeys[i]
+        local fb = Instance.new("TextButton")
+        fb.Size = UDim2.fromOffset(38, 26)
+        fb.Position = UDim2.fromOffset(6 + (i - 1) * 42, 6)
+        fb.BackgroundColor3 = Color3.fromRGB(52, 56, 82)
+        fb.TextColor3 = Color3.fromRGB(240, 242, 255)
+        fb.Text = (k == "UP" and "↑" or k == "DN" and "↓" or k)
+        fb.TextSize = 12; fb.Font = Enum.Font.GothamBold
+        fb.Parent = flyRow; corner(fb, 6)
+        fb.MouseButton1Down:Connect(function() flyDir[k] = true end)
+        local function release() flyDir[k] = nil end
+        fb.MouseButton1Up:Connect(release)
+        fb.MouseLeave:Connect(release)
+        UserInputService.InputEnded:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
+                release()
+            end
+        end)
+    end
+    addToggle("Brutal", "穿墙 [N]", "Noclip")
+    addButton("Brutal", "一键关闭全部实验功能", function()
+        local names = { "Brutal","GodMode","InfiniteAmmo","OneShot","KillAura","SpeedBoost",
+            "JumpBoost","FreezeZombies","SlowZombies","DefuseBoss","RemoteSpoof","RemoteReward","Fly","Noclip" }
+        for _, k in ipairs(names) do C[k] = false end
+        for _, k in ipairs(names) do if UI.toggles[k] then UI.toggles[k]() end end
+        stopFire()
+    end)
+
+    -- Info
+    addInfo("Info",
+        "依据公开资料编写：\n"
+        .. "WASD 移动 / 鼠标瞄准 / 左键开火\n"
+        .. "局内按 V 花钻石买枪：Shotgun 150、AK-47 500\n"
+        .. "按 R 花 135 钻石放自动炮塔\n"
+        .. "每 10 波 Boss，20 波解锁 Hard 与血月\n"
+        .. "3 图：Rooftops / Cargo Ship / Subway\n"
+        .. "大厅：Survivor Camp 领奖 / 升级 / 开箱 / 宠物\n\n"
+        .. "快捷键：H 显隐 · P 全停 · E/Q/F/G/K/T/N")
+    addButton("Info", "重新扫描目标与 GUI", function() scanWorld() scanGui() end)
+    addButton("Info", "打印 GUI 按钮文字到控制台", function()
+        scanGui()
+        for i = 1, #guiBtns do print("[PZA GUI]", guiBtns[i].text) end
+    end)
+    addButton("Info", "打印目标列表到控制台", function()
+        scanWorld()
+        for i = 1, #targets do print("[PZA TARGET]", targets[i].model.Name, targets[i].kind, targets[i].hp) end
+    end)
+    addButton("Info", "打印 Remote 列表到控制台", function()
+        collectRemotes()
+        for i = 1, #remotes do print("[PZA REMOTE]", remotes[i].Name) end
+    end)
+end
+
+-- 修正 Info 文本拼接（纯字符串）
+local function fixInfoText()
+    -- 上面的 addInfo 参数里若混入语法问题会被 luac 捕获
+end
+
+-- ===================== 快捷键 =====================
+local keyMap = {
+    [Enum.KeyCode.E] = "ESP", [Enum.KeyCode.Q] = "Aimbot",
+    [Enum.KeyCode.F] = "AutoFire", [Enum.KeyCode.G] = "AutoCollect",
+    [Enum.KeyCode.K] = "AutoKite", [Enum.KeyCode.T] = "Fly",
+    [Enum.KeyCode.N] = "Noclip",
+}
+table.insert(conns, UserInputService.InputBegan:Connect(function(inp, gpe)
+    if gpe then return end
+    local k = inp.KeyCode
+    if k == Enum.KeyCode.P then
+        if G.PZA_HUB then G.PZA_HUB.Stop() end
+        return
+    end
+    if k == Enum.KeyCode.H and UI.gui and UI.main then
+        UI.main.Visible = not UI.main.Visible
+        return
+    end
+    if k == Enum.KeyCode.B then
+        C.Brutal = not C.Brutal
+        if UI.toggles.Brutal then UI.toggles.Brutal() end
+        return
+    end
+    local f = keyMap[k]
+    if f then
+        C[f] = not C[f]
+        if UI.toggles[f] then UI.toggles[f]() end
+    end
+end))
+
+-- ===================== 主循环（分级频率，流畅优先） =====================
+local function onRender()
+    if not running or not C.Master then return end
+    local c = cam()
+    if not c then return end
+    local now = os.clock()
+
+    if now - T.scan >= 0.3 then
+        T.scan = now
+        scanWorld()
+    end
+    if now - T.gui >= 0.6 then
+        T.gui = now
+        scanGui()
+        if C.Brutal then collectRemotes() end
+    end
+
+    updateESP(c)
+    updateAim(c)
+    updateFire(now)
+    updateMovement(now)
+    updateOverlay()
+end
+
+table.insert(conns, RunService.RenderStepped:Connect(onRender))
+
+table.insert(conns, RunService.Heartbeat:Connect(function()
+    if not running or not C.Master then return end
+    local now = os.clock()
+    updateCombatAuto(now)
+    updateLobby()
+    updateLimits(now)
+    updateKite()
+    updateCollect()
+    updateFun(now)
+    updateBrutal(now)
+
+    if now - T.hud >= 0.5 then
+        T.hud = now
+        if UI.status then
+            local txt = string.format("僵尸 %d · 掉落 %d · 波 %d · 帧 %d", #targets, #pickups, waveNum(), math.floor(1 / math.max(RunService.CurrentFPS or 60, 1)))
+            if UI.status.Text ~= txt then UI.status.Text = txt end
+        end
+        for k, fn in pairs(UI.toggles) do fn() end
+        for k, fn in pairs(UI.sliders) do fn() end
+        for k, fn in pairs(UI.options) do fn() end
+    end
+
+    if game.PlaceId ~= lastPlace then
+        lastPlace = game.PlaceId
+        runCount = runCount + 1
+        T.scan, T.gui = 0, 0
+        stopFire()
+        clearDraws()
+    end
+end))
+
+-- ===================== 启动 / 清理 =====================
+buildUI()
+buildControls()
+scanWorld()
+scanGui()
+
+G.PZA_HUB = {
+    Config = C,
+    UI = UI,
+    Stop = function()
+        running = false
+        C.Master = false
+        stopFire()
+        clearDraws()
+        clearOverlay()
+        for i = 1, #conns do safe(function() conns[i]:Disconnect() end) end
+        conns = {}
+        local h = pHum()
+        if h then pcall(function() h.PlatformStand = false end) end
+        if UI.gui then pcall(function() UI.gui:Destroy() end) end
+        G.PZA_HUB = nil
+        print("[PZA Hub] 已关闭并清理")
+    end,
+    Scan = function() scanWorld() scanGui() end,
+    DumpGui = function()
+        scanGui()
+        local out = {}
+        for i = 1, #guiBtns do out[#out + 1] = guiBtns[i].text end
+        return out
+    end,
+    DumpTargets = function()
+        scanWorld()
+        local out = {}
+        for i = 1, #targets do out[#out + 1] = targets[i].model.Name .. " [" .. targets[i].kind .. "]" end
+        return out
+    end,
+    ScanRemotes = function()
+        collectRemotes()
+        local out = {}
+        for i = 1, #remotes do out[#out + 1] = remotes[i].Name end
+        return out
+    end,
+}
+
+print("[PZA Hub] 已加载 | 面板:H 显隐 / P 全停 | V 买枪 / R 炮塔")
